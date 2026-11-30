@@ -272,6 +272,7 @@ function drillDown(result) {
   };
   const { bugs, cycle } = result.details;
   const prs = result.details.prs || [];
+  const imps = result.details.improvements || [];
   const bbOn = result.bitbucket?.enabled;
   const prTable = bbOn ? `
         <div style="grid-column:1 / -1">
@@ -283,13 +284,18 @@ function drillDown(result) {
         </div>` : "";
   return `
     <details class="drill">
-      <summary>${bbOn ? "Jira tickets and Bitbucket PRs" : "Jira tickets"} behind these numbers <span class="muted small">(${bugs.length} bugs · ${cycle.length} QA cycle tickets${bbOn ? ` · ${prs.length} PRs` : ""})</span></summary>
+      <summary>${bbOn ? "Jira tickets and Bitbucket PRs" : "Jira tickets"} behind these numbers <span class="muted small">(${bugs.length} bugs · ${imps.length} improvement & spike · ${cycle.length} QA cycle tickets${bbOn ? ` · ${prs.length} PRs` : ""})</span></summary>
       <div class="drill-body">
         <div>
           <h3 style="margin-bottom:8px">Bugs reported</h3>
           <div class="scroll"><table class="simple">
             <thead><tr><th>Key</th><th>Created</th><th>Status</th></tr></thead>
             <tbody>${bugs.map((b) => `<tr><td>${link(b.key, b.site)}</td><td class="num">${b.created}</td><td>${b.rejected ? `<span class="pill at-risk">${esc(b.status)}</span>` : esc(b.status)}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">None</td></tr>`}</tbody>
+          </table></div>
+          <h3 style="margin:14px 0 8px">Improvement & spike tickets reported</h3>
+          <div class="scroll"><table class="simple">
+            <thead><tr><th>Key</th><th>Type</th><th>Created</th><th>Status</th></tr></thead>
+            <tbody>${imps.map((t) => `<tr><td>${link(t.key, t.site)}</td><td class="small">${esc(t.type)}</td><td class="num">${t.created}</td><td>${t.rejected ? `<span class="pill at-risk">${esc(t.status)}</span>` : esc(t.status)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">None</td></tr>`}</tbody>
           </table></div>
         </div>
         <div>
@@ -479,6 +485,7 @@ async function renderEntry(view) {
     const AUTO_FIELD = { scripts_added: bbMonth.tests, prs_merged: bbMonth.prs };
     const isAutoKr = (key) => bbAuto && (key === "scripts" || key === "prs");
     const jiraCycleMonth = (okr.jiraCycle || {})[s.month] || { tickets: 0, hours: null };
+    const jiraImpMonth = (okr.jiraImprovements || {})[s.month] || { tickets: 0, rejected: 0 };
 
     const preview = (key) => {
       const r = { ...raw };
@@ -513,6 +520,28 @@ async function renderEntry(view) {
       const fields = ENTRY_FIELDS[kr.key] || [];
       const isJira = ["drr", "cycle"].includes(kr.key);
       const mixed = ["dde", "pdl"].includes(kr.key);
+      if (kr.key === "drr") {
+        // Bugs drive the rate; Improvement + Spike tickets are shown next to them (editable).
+        const typed = values.improvements === "" || values.improvements === undefined || values.improvements === null ? null : Number(values.improvements);
+        const impCount = typed !== null ? typed : jiraImpMonth.tickets;
+        return `
+        <div class="card kr-card" data-kr="drr">
+          <div class="top">
+            <div><h3 style="font-size:14px">${esc(kr.name)}</h3><div class="formula">${esc(kr.formula)}</div></div>
+            <span class="tag jira">Jira</span>
+          </div>
+          <div class="auto">
+            <span class="muted">${esc(autoLine("drr"))}</span>
+            <span class="v" data-preview="drr">${preview("drr")}</span>
+          </div>
+          <div class="auto">
+            <span class="muted" data-imp-line>${jiraImpMonth.rejected} Won’t Do / ${impCount} improvement & spike tickets reported</span>
+            <span class="v" data-imp-count>${impCount}</span>
+          </div>
+          <label class="field">Improvement & spike tickets: override (optional)<input type="number" min="0" step="1" inputmode="numeric" data-f="improvements" value="${values.improvements ?? ""}" placeholder="Leave empty to use ${jiraImpMonth.tickets} from Jira" /></label>
+          <label class="field">Comment<textarea data-c="drr" placeholder="Optional: context, blockers, project breakdown…">${esc(entry.comments.drr || "")}</textarea></label>
+        </div>`;
+      }
       if (kr.key === "cycle") {
         const jiraVal = jiraCycleMonth.hours === null ? null : Math.round(jiraCycleMonth.hours * 100) / 100;
         return `
@@ -586,6 +615,11 @@ async function renderEntry(view) {
       values[inp.dataset.f] = inp.value;
       const key = inp.closest("[data-kr]").dataset.kr;
       $(`[data-preview="${key}"]`, body).textContent = preview(key);
+      if (inp.dataset.f === "improvements") {
+        const n = inp.value === "" ? jiraImpMonth.tickets : Number(inp.value);
+        $("[data-imp-count]", body).textContent = n;
+        $("[data-imp-line]", body).textContent = `${jiraImpMonth.rejected} Won’t Do / ${n} improvement & spike tickets reported`;
+      }
       checkWarn();
     }));
     checkWarn();
