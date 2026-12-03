@@ -216,9 +216,11 @@ function bindPeriodControl(root, p, onChange) {
 }
 
 // ---------- Shared: KR table ----------
-function krTable(result, { notes = true } = {}) {
+// targetLabel: show a Target column outside the quarter view (team reports on a month/custom range).
+function krTable(result, { notes = true, targetLabel = null } = {}) {
   const { period, rows } = result;
   const isQ = period.mode === "quarter";
+  const extraTarget = !isQ && !!targetLabel;
   const multi = period.months.length > 1;
   const dir = app.meta.directionLabels;
 
@@ -226,6 +228,7 @@ function krTable(result, { notes = true } = {}) {
     <tr>
       <th style="min-width:210px">Key result</th>
       ${isQ ? `<th class="r">Baseline</th><th class="r">Target</th>` : ""}
+      ${extraTarget ? `<th class="r">${esc(targetLabel)}</th>` : ""}
       ${multi ? period.months.map((m) => `<th class="r">${esc(m.label.split(" ")[0])}</th>`).join("") : `<th class="r">Value</th>`}
       ${multi ? `<th class="r total">${isQ ? "Quarter" : "Total"}</th>` : ""}
       ${isQ ? `<th class="r">% to target</th><th>Status</th>` : ""}
@@ -250,6 +253,7 @@ function krTable(result, { notes = true } = {}) {
           ${r.missingMonths.length ? `<div class="missing">Missing manual entry: ${esc(r.missingMonths.join(", "))}</div>` : ""}
         </td>
         ${isQ ? `<td class="val muted">${tgt(r.baseline)}</td><td class="val"><b>${tgt(r.target)}</b></td>` : ""}
+        ${extraTarget ? `<td class="val"><b>${tgt(r.target)}</b></td>` : ""}
         ${monthCells}
         ${multi ? `<td class="val total">${esc(r.total.display)}<span class="inputs">${esc(r.total.inputs)}</span></td>` : ""}
         ${isQ ? `<td class="val">${r.progress === null || r.progress === undefined ? `<span class="muted">—</span>` : r.progress.toFixed(2)}</td>
@@ -821,6 +825,14 @@ async function renderReports(view) {
   drawPeriod();
 }
 
+// "Q4 2026 target" for the quarter whose targets a team report shows; "Target" if the period spans quarters.
+const teamTargetLabel = (team) => {
+  const q = team?.targetQuarter;
+  if (!q) return "Target";
+  const [y, n] = q.split("-");
+  return `${n} ${y} target`;
+};
+
 function reportBody(rep, q) {
   const team = rep.kind === "team" ? rep.team : null;
   const isQ = rep.period.mode === "quarter";
@@ -855,9 +867,9 @@ function reportBody(rep, q) {
             </div>
             ${statusChips(team.rows)}
           </div>
-          <div class="alert info" style="margin:12px 20px 0">Each value is the average of the members' own values. ${isQ ? "Status compares the team average with the average of the members' targets." : "Status appears in the quarter view."}</div>
+          <div class="alert info" style="margin:12px 20px 0">Each value is the average of the members' own values. ${isQ ? "Status compares the team average with the average of the members' targets." : team.targetQuarter ? `The target column shows ${teamTargetLabel(team).replace(" target", "")}'s target (average of the members' targets). Status appears in the quarter view.` : "This period spans more than one quarter, so no single target applies. Status appears in the quarter view."}</div>
           ${(team.warnings || []).map((w) => `<div class="alert" style="margin:12px 20px 0">${esc(w)}</div>`).join("")}
-          ${krTable(team, { notes: false })}
+          ${krTable(team, { notes: false, targetLabel: teamTargetLabel(team) })}
         </div>
       </div>`;
   }
